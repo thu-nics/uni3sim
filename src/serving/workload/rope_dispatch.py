@@ -45,6 +45,10 @@ in the Serving manifests:
 """
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .analytical_execution import DenseAnalyticalExecution
 
 
 # ``get_rope`` scaling type -> concrete class name.  Exhaustive over the
@@ -156,15 +160,19 @@ def pinned_rope_runtime(hardware_id: str) -> str:
     return ROPE_RUNTIME_BY_HARDWARE[hardware_id]
 
 
-def vllm_rope_program(hardware_id: str, rope_scaling_type: str) -> str:
+def vllm_rope_program(
+    hardware_id: str,
+    rope_scaling_type: str,
+    *,
+    analytical_profile: "DenseAnalyticalExecution | None" = None,
+) -> str:
     """Return which physical rope program the pinned runtime executes."""
 
-    from src.kernel.chiplet import is_chiplet_id
-    if is_chiplet_id(hardware_id):
-        if rope_scaling_type != "default":
-            raise NotImplementedError("chiplet v1 supports default full-width RoPE only")
-        # Explicit mathematical model choice; does not bind a device runtime.
-        return ROPE_PROGRAM_FUSED
+    if analytical_profile is not None:
+        from .analytical_execution import DenseAnalyticalExecution
+        if not isinstance(analytical_profile, DenseAnalyticalExecution):
+            raise TypeError("RoPE requires a validated analytical execution profile")
+        return analytical_profile.rope_program(rope_scaling_type)
     runtime = pinned_rope_runtime(hardware_id)
     if rope_scaling_type not in VLLM_ROPE_CLASS_BY_SCALING_TYPE:
         raise ValueError(

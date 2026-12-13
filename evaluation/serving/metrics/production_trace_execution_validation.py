@@ -339,7 +339,8 @@ def _validate_execution_provenance(value: object) -> Mapping[str, object]:
         "launch input provenance")
     _mapping(launch_inputs["launch_data"], "launch-data provenance")
     expected_timing_status = performance_timing_status(
-        launch_inputs["launch_policy"], tuple(hardware_ids))
+        launch_inputs["launch_policy"], tuple(hardware_ids),
+        analytical_contracts=provenance.get("analytical_execution_contracts"))
     if provenance["performance_timing_status"] != expected_timing_status:
         raise ValueError(
             "execution provenance performance timing status disagrees with "

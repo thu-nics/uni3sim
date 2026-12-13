@@ -725,13 +725,16 @@ def run_single(args) -> dict:
         if args.integration_config is not None else None)
     # Resolve each hardware's own launch-data provenance before scheduler
     # work, including H200's observed LUT despite shared analytical code.
-    provenance_hardware_ids = {prefill_hardware.hardware_id}
+    from src.kernel.analytical.configuration import analytical_contracts
+    provenance_hardware = {prefill_hardware.hardware_id: prefill_hardware}
+    provenance_paths = list(args.additional_colocated_hardware_config)
     if args.decode_hardware_config is not None:
-        provenance_hardware_ids.add(
-            HWSpec(args.decode_hardware_config).hardware_id)
-    for config_path in args.additional_colocated_hardware_config:
-        provenance_hardware_ids.add(HWSpec(config_path).hardware_id)
-    launch_data_provenance(tuple(sorted(provenance_hardware_ids)), repository_root=ROOT)
+        provenance_paths.append(args.decode_hardware_config)
+    for config_path in provenance_paths:
+        hardware = HWSpec(config_path)
+        provenance_hardware[hardware.hardware_id] = hardware
+    launch_data_provenance(tuple(sorted(provenance_hardware)), repository_root=ROOT,
+        analytical_contracts=analytical_contracts(provenance_hardware))
     require_expected_sha256(
         "hardware config",
         args.hardware_config_sha256,
@@ -2267,6 +2270,7 @@ def run_single(args) -> dict:
         args.launch_policy,
         tuple(sorted(hardware_by_id)),
         uses_development_protobridge=uses_development_protobridge(args),
+        analytical_contracts=analytical_contracts(hardware_by_id),
     )
     execution_provenance = build_execution_provenance(
         args,

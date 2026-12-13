@@ -33,7 +33,7 @@ KernelPrediction / 需求报表
 
 当前仍保留 chiplet 身份、六个资源角色、BF16 dense TP2 软件边界和相应证据等级限制。这些不是本轮新增的能力声明，也没有放开未经验证的四芯粒、缓存、异构或异步路径。
 
-第二步应集中处理模型/软件能力选择，逐步消除依据 `chiplet_*` 名称推断行为的分支，并抽取共享数学工作量；第三步再整理物理 integration、通信计划和通用 DSE 验收接口。
+第二步已加入显式模型/软件执行契约，消除依据 `chiplet_*` 名称选择行为的运行时分支，并抽取共享 GEMM 数学工作量，详见下文。后续再整理物理 integration、通信计划和通用 DSE 验收接口。
 
 ## 输出契约
 
@@ -71,3 +71,53 @@ analytical_work.limitations
 ```
 
 完整扫描输出 `chiplet_summary.json/csv/md`；跨版本逐调用检查输出 `refactor_regression.json`。源码完整性身份在正式运行中保持不变；smoke 用于定位问题，不替代正式验收。
+
+## 可维护性第二步：显式模型和软件执行契约
+
+硬件身份现在只表示设计实例；模型和软件行为由已注册的显式声明选择。
+`is_chiplet_id()` 仅保留为历史兼容导出，运行时不再调用它选择模型、tracing、RoPE 或证据等级。
+
+新配置可使用以下 features（其余资源字段沿用现有硬件 YAML）：
+
+```yaml
+hardware_id: research_design_a
+features:
+  kernel_memory_model: roofline
+  kernel_dtype: bf16
+  analytical_model: dense_bf16_roofline_v1
+  execution_profile: vllm_0_11_dense_bf16_tp2_v1
+  parameter_source: illustrative_design_assumption_not_measured
+  async_output_release: self
+```
+
+- `analytical_model` 与 `execution_profile` 必须成对声明，采用静态注册表；未知组合拒绝加载。
+- 旧 `chiplet_model` 字段继续解析为同一模型和固定 v1 软件配置，不能与新字段混用。现有四个硬件 YAML 和内存预算文件不变，以保留原哈希绑定。
+- `normalize_hardware_id()` 只校验和归一化名称，允许 `research_design_a` 等自定义实例。`canonical_hardware_id()` 保持旧接口：仅接受已知硬件/别名和历史 `chiplet_*` 名称。名称合法不构成硬件支持声明；硬件加载与计算算子校验仍要求显式分析模型。已知厂商身份和别名不能绑定自定义分析模型。
+- serving 软件配置统一验证 BF16 dense Qwen3/Llama、vLLM0.11、TP2、PP/SP/CP/DP1、EP-off 和 eager 范围。CLI 继续要求同步 colocated、D2D、正常字节容量预算、device-only reference Roofline。此变更不放开新部署组合。
+- 同一不可变契约传入 tracing、RoPE 和 source program 缓存参数。算子预测仍通过显式 `KernelSpec.analytical_model` 选择，数学公式和内存计费不变。
+- execution provenance 新增 `analytical_execution_contracts`；性能分类和 launch 数据来源消费该声明，恢复运行时也验证它。旧性能标签保留，仅为兼容历史读者，不再依据名称推断证据。
+- 改名或修改配置后，必须重新计算 runtime memory policy 中绑定的硬件 ID/文件哈希；模型及部署绑定仍需保持一致。
+
+本轮共享数学工作量仅抽取已确认等价的 GEMM：`2BMNK` FLOP 和三个矩阵的逻辑元素数。
+原生 GEMM 工作量、Tensor 报表与分析模型复用同一纯函数；没有修改原生 tile/指令工作量。
+Attention 的 softmax、标量计数和内存流量继续保留各自版本；将它们统一需要单独审核和版本化。
+
+验证入口：
+
+```bash
+.venv/bin/python -m unittest discover -s evaluation/serving/integration -v
+.venv/bin/python scripts/evaluation/serving/run_chiplet_evaluation.py \
+  --cpu-run --run-dir experiment_logs/serving/eda_model_contracts
+.venv/bin/python -m evaluation.serving.integration.refactor_regression \
+  --baseline-dir experiment_logs/serving/eda_chiplet_tp2_refactor \
+  --run-dir experiment_logs/serving/eda_model_contracts
+```
+
+回归工具同时支持最初的工作量 shape 格式和第一轮重构后的显式模型格式。验收要求六组场景的逐调用预测、执行区间、资源预留、source DAG、依赖、请求指标和 KV 字节预算精确一致。
+
+### 接口职责整理
+
+- 模型/软件配置的合法组合只由 `configuration.py` 中的不可变声明维护。`AnalyticalContract` 在构造时校验；serving 的实现表仅负责将已验证的配置映射到实现类，不再重复声明合法组合。
+- `AnalyticalExecutionConfig` 是不可变的执行配置，不依赖 argparse。CLI 在 `simulation_configuration.analytical_execution_config()` 中完成适配，Python 调用方直接构造同一配置，调用 `profile.validate(config, model)`。
+- 软件校验按模型、并行配置、部署、内存、执行和调度职责组织，拒绝时给出具体条件；这次整理保持支持范围和数学工作量不变。
+- 新增公共契约、模型选择和工作量接口补充了参数/返回类型；循环依赖通过延迟类型导入处理。

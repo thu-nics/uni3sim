@@ -20,7 +20,7 @@ def demand(spec):
 def predict(spec, hardware):
     return resolve_model(spec.analytical_model).predict(spec, hardware)
 
-from src.kernel.hardware_ids import canonical_hardware_id
+from src.kernel.hardware_ids import canonical_hardware_id, normalize_hardware_id
 from src.kernel.hardware_spec import HWSpec
 from src.kernel.kernel_base import create_predictor
 from src.kernel.resource_usage import kernel_resource_usage
@@ -52,7 +52,8 @@ class ChipletChecks(unittest.TestCase):
 
     def test_identity_is_explicit_and_vendor_profiles_stay_strict(self):
         self.assertEqual(canonical_hardware_id('chiplet_mydesign'), 'chiplet_mydesign')
-        for bad in ('made_up_gpu', 'chiplet_', 'chiplet_/escape'):
+        self.assertEqual(normalize_hardware_id('my_design'), 'my_design')
+        for bad in ('chiplet_', 'chiplet_/escape'):
             with self.assertRaises(ValueError): canonical_hardware_id(bad)
         cfg=copy.deepcopy(self.raw);cfg['features'].pop('chiplet_model')
         with self.assertRaises(ValueError):self.load(cfg)
@@ -126,7 +127,8 @@ class ChipletChecks(unittest.TestCase):
         self.assertEqual(policy.binding.hardware_id,self.hardware.hardware_id)
 
     def test_distinct_scenario_status_retains_a800_status(self):
-        self.assertEqual(performance_timing_status('analytical_launch',('chiplet_reference',)),
+        self.assertEqual(performance_timing_status('analytical_launch',('chiplet_reference',),
+            analytical_contracts={'chiplet_reference': self.hardware.analytical_contract.manifest()}),
             'projected_analytical_chiplet_scenario')
         self.assertEqual(performance_timing_status('analytical_launch',('nvidia_a800',)),
             'unsupported_a800_analytical_launch')

@@ -14,7 +14,7 @@
 | Integration JSON | die/rank 对应、每方向有效 payload 带宽、单向链路延迟、collective 启动延迟 | [two_die_baseline.json](../../configs/integration/two_die_baseline.json) |
 | Runtime memory policy JSON | 利用比例与非 KV 内存预留，绑定模型、硬件和部署 | [chiplet_reference.json](../../configs/runtime_memory/chiplet/chiplet_reference.json) |
 
-修改硬件资源时不需要编辑算子预测器。`hardware_id` 使用 `chiplet_<自定义名称>`，小写字母、数字和下划线；这种身份只允许显式的 BF16 chiplet Roofline 配置，不能借用已校准 GPU 的 native execution 声明。
+修改硬件资源时不需要编辑算子预测器。`hardware_id` 表示设计实例，支持小写字母开头、数字及下划线分段；行为由显式模型与软件执行契约选择，名称前缀不授予能力。原有 `chiplet_model` 字段继续兼容，新配置可使用 `analytical_model` 与 `execution_profile`，见 [契约说明](REFACTOR.md)。自定义设计不能借用已校准 GPU 的 native execution 声明。
 
 ## 2. Hardware YAML 需要什么
 

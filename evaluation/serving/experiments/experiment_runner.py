@@ -1206,7 +1206,8 @@ def validate_cpu_success_record_inputs(record: dict[str, Any], manifest: Experim
     result = _read_json(Path(expected_plan["output"]))
     provenance = result["execution_provenance"]
     current_launch = launch_data_provenance(
-        tuple(provenance["loaded_hardware_ids"]), repository_root=project_root)
+        tuple(provenance["loaded_hardware_ids"]), repository_root=project_root,
+        analytical_contracts=provenance.get("analytical_execution_contracts"))
     if ("launch_data_at_end" not in record or "launch_observations_match" not in record
             or record["launch_observations_match"] is not True
             or json.dumps(record["launch_data_at_end"], sort_keys=True) != json.dumps(
@@ -1361,7 +1362,8 @@ def run_cpu_simulation_experiments(args: argparse.Namespace, manifest: Experimen
                 from evaluation.serving.simulation.simulation_artifacts import launch_data_provenance
                 execution_provenance = result["execution_provenance"]
                 record["launch_data_at_end"] = launch_data_provenance(
-                    tuple(execution_provenance["loaded_hardware_ids"]), repository_root=project_root)
+                    tuple(execution_provenance["loaded_hardware_ids"]), repository_root=project_root,
+                    analytical_contracts=execution_provenance.get("analytical_execution_contracts"))
                 same_launch = (json.dumps(record["launch_data_at_end"], sort_keys=True)
                                == json.dumps(execution_provenance["launch_inputs"]["launch_data"], sort_keys=True))
                 record["launch_observations_match"] = same_launch

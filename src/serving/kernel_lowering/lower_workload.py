@@ -10024,7 +10024,7 @@ def lower_workload(
                     node, hardware_id, hardware)
         def build_specs():
             _require_source_lowering_contract(node)
-            if getattr(hardware, "chiplet_model", None) is not None and node.kind not in _COMMUNICATION_KINDS:
+            if getattr(hardware, "analytical_model", None) is not None and node.kind not in _COMMUNICATION_KINDS:
                 from .analytical_lowering import lower_analytical_node
                 return (lower_analytical_node(node, hardware),)
             if "source_dspark_standalone" in node.attributes or "source_v4_aux_capture" in node.attributes:

@@ -21,11 +21,50 @@ from src.serving.workload.model_config import DEEPSEEK_V3_L32_CONFIG_SHA256, DEE
 from src.serving.workload.runtime_inputs import V32PaddedMTPInputs
 from src.serving.backend.vllm import VLLMSchedulerConfig
 from dataclasses import fields
+from typing import TYPE_CHECKING
 from src.serving.workload.model_config import is_validated_qwen3_moe_ep2_model_scope
 from src.serving.workload.model_config import is_validated_qwen3_pipeline_model_scope
 
 
+if TYPE_CHECKING:
+    from src.serving.workload.analytical_execution import AnalyticalExecutionConfig
+
+
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def analytical_execution_config(args: argparse.Namespace) -> AnalyticalExecutionConfig:
+    """Translate CLI spelling to the shared immutable execution config."""
+    from src.serving.parallelism.parallel_config import ParallelConfig
+    from src.serving.workload.analytical_execution import AnalyticalExecutionConfig
+
+    return AnalyticalExecutionConfig(
+        parallelism=ParallelConfig(
+            tensor_parallel_size=args.prefill_tp_size,
+            pipeline_parallel_size=args.prefill_pp_size,
+            context_parallel_size=args.prefill_cp_size,
+            data_parallel_size=args.prefill_dp_size,
+            enable_expert_parallel=args.enable_expert_parallel),
+        model_execution_version="vllm_" + args.vllm_scheduler_version.replace(".", "_"),
+        source=args.symbolic_forward_source,
+        graph_enabled=args.graph_mode != "NONE",
+        framework=args.backend,
+        deployment_mode=args.deployment,
+        collective_backend=args.collective_backend,
+        integration_declared=args.integration_config is not None,
+        memory_budget_declared=args.runtime_memory_policy is not None,
+        debug_kv_blocks=args.num_kv_blocks,
+        launch_policy=args.launch_policy,
+        prediction_method=args.prediction_method,
+        sampling_source=args.target_sampling_source,
+        timing_mode=args.serving_timing_mode,
+        execution_mode=args.execution_mode,
+        scheduler_pipeline_depth=args.scheduler_pipeline_depth,
+        async_scheduling=args.vllm_async_scheduling,
+        prefix_caching=args.enable_prefix_caching,
+        kv_lifecycle_replay=args.kv_lifecycle_replay is not None,
+        additional_hardware=bool(args.additional_colocated_hardware_config)
+            or args.decode_hardware_config is not None)
 
 
 _CLI_HARDWARE_IDENTITIES = ContextVar("midlayer_cli_hardware_identities")

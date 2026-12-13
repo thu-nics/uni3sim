@@ -615,11 +615,13 @@ def build_execution_provenance(
     if not isinstance(hardware_by_id, dict) or not hardware_by_id:
         raise TypeError(
             "execution provenance requires a non-empty hardware mapping")
+    from src.kernel.analytical.configuration import analytical_contracts
     hardware_ids = tuple(sorted(hardware_by_id))
     expected_timing_status = performance_timing_status(
         args.launch_policy,
         hardware_ids,
         uses_development_protobridge=uses_development_protobridge(args),
+        analytical_contracts=analytical_contracts(hardware_by_id),
     )
     if timing_status != expected_timing_status:
         raise ValueError(
@@ -645,8 +647,9 @@ def build_execution_provenance(
             for path in args.additional_colocated_hardware_config
         ),
     }
-    from src.kernel.chiplet import LIMITATIONS as chiplet_limitations
-    launch_data = launch_data_provenance(hardware_ids, repository_root=ROOT)
+    from src.kernel.analytical.mapping import LIMITATIONS as chiplet_limitations
+    launch_data = launch_data_provenance(hardware_ids, repository_root=ROOT,
+        analytical_contracts=analytical_contracts(hardware_by_id))
     if args.prediction_method in (
             "midlayer", "roofline", "roofline_span_floor"):
         protobridge_profiles = {}
@@ -819,13 +822,15 @@ def build_execution_provenance(
             "runtime_artifact_loaded": False,
             "consumption": "materialized_parameters_in_hardware_config",
         },
+        **({"analytical_execution_contracts": analytical_contracts(hardware_by_id)}
+            if analytical_contracts(hardware_by_id) else {}),
         "prediction_method": args.prediction_method,
         "external_predictor_inputs": predictor_inputs,
         **({"analytical_chiplet_models": {
-            key: {"model": hardware.chiplet_model, "parameter_source": hardware.parameter_source,
+            key: {"model": hardware.analytical_model, "parameter_source": hardware.parameter_source,
                 "limitations": list(chiplet_limitations)}
-            for key, hardware in hardware_by_id.items() if getattr(hardware, "chiplet_model", None)}}
-            if any(getattr(hardware, "chiplet_model", None) for hardware in hardware_by_id.values()) else {}),
+            for key, hardware in hardware_by_id.items() if getattr(hardware, "analytical_model", None)}}
+            if any(getattr(hardware, "analytical_model", None) for hardware in hardware_by_id.values()) else {}),
     }
 
 
@@ -871,14 +876,16 @@ def file_provenance(path: str | Path) -> dict[str, object]:
     }
 
 
-def launch_data_provenance(hardware_ids: tuple[str, ...], *, repository_root: Path = ROOT) -> dict:
+def launch_data_provenance(hardware_ids: tuple[str, ...], *, repository_root: Path = ROOT,
+                           analytical_contracts: dict | None = None) -> dict:
+    from src.kernel.analytical.configuration import validate_contract_manifests
+    contracts = validate_contract_manifests(hardware_ids, analytical_contracts)
     launch_data = {}
     for hardware_id in hardware_ids:
         # Each hardware owns its observed LUT. H200 may share analytical
         # launch code with A800, but its injected choices use H200 data.
-        from src.kernel.chiplet import is_chiplet_id, MODEL
-        if is_chiplet_id(hardware_id):
-            launch_data[hardware_id] = {"status": "unavailable_analytical_chiplet", "model": MODEL,
+        if hardware_id in contracts:
+            launch_data[hardware_id] = {"status": "unavailable_analytical_chiplet", "model": contracts[hardware_id].model_id,
                 "reason": "hypothetical chiplet has no measured native launch data"}
             continue
         launch_data[hardware_id] = directory_provenance(

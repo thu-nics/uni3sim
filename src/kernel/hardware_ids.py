@@ -1,10 +1,14 @@
-"""Canonical hardware identifiers and the sole legacy-read alias map."""
+"""Normalize path-safe design identities and known legacy vendor aliases.
+
+Identity syntax grants no model, software capability or calibration evidence.
+HWSpec and KernelSpec validate custom designs against explicit declarations.
+"""
 
 from typing import Dict
 import re
 
 
-def is_chiplet_id(value):
+def is_chiplet_id(value: object) -> bool:
     return isinstance(value, str) and re.fullmatch(r"chiplet_[a-z0-9][a-z0-9_]*", value) is not None
 
 
@@ -43,13 +47,27 @@ LEGACY_HARDWARE_ID_ALIASES: Dict[str, str] = {
 }
 
 
-def canonical_hardware_id(value: str) -> str:
+def normalize_hardware_id(value: str) -> str:
+    """Normalize a path-safe name; this does not grant hardware support."""
     if not isinstance(value, str) or not value.strip():
         raise TypeError("hardware_id must be a non-empty string")
     normalized = value.strip().lower().replace(" ", "_")
     if normalized in LEGACY_HARDWARE_ID_ALIASES:
         return LEGACY_HARDWARE_ID_ALIASES[normalized]
-    elif normalized in CANONICAL_HARDWARE_IDS or is_chiplet_id(normalized):
+    # Keep historical chiplet spelling compatible, including repeated underscores.
+    if is_chiplet_id(normalized) or re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", normalized):
         return normalized
-    else:
-        raise ValueError(f"unknown hardware_id: {value!r}")
+    raise ValueError(f"invalid hardware_id: {value!r}")
+
+
+def canonical_hardware_id(value: str) -> str:
+    """Resolve a known identity or legacy chiplet name.
+
+    Preserve the historical public API: arbitrary custom names are rejected.
+    A legacy chiplet name still requires an explicit model in HWSpec; this
+    compatibility namespace is not a declaration of execution support.
+    """
+    normalized = normalize_hardware_id(value)
+    if normalized in CANONICAL_HARDWARE_IDS or is_chiplet_id(normalized):
+        return normalized
+    raise ValueError(f"unknown hardware_id: {value!r}")

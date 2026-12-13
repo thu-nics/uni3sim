@@ -1,7 +1,14 @@
 """Serving adapter: retain source operator semantics, never compute service here."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from src.kernel.kernel_spec import KernelKind, KernelSpec
 from src.kernel.analytical.models import resolve_model
-from src.serving.workload.workload_graph import WorkloadKind
+from src.serving.workload.workload_graph import WorkloadKind, WorkloadNode
+
+if TYPE_CHECKING:
+    from src.kernel.hardware_spec import HWSpec
 
 _KIND = {
     WorkloadKind.LINEAR: KernelKind.GEMM,
@@ -17,11 +24,12 @@ _KIND = {
 }
 
 
-def lower_analytical_node(node, hardware):
+def lower_analytical_node(node: WorkloadNode, hardware: HWSpec) -> KernelSpec:
     """Convert one typed logical operator; preserve geometry and semantic variant."""
-    model_id = hardware.chiplet_model
+    model_id = hardware.analytical_model
     resolve_model(model_id)
-    if node.attributes.get("launch_policy") != "analytical_launch" or "symbolic_tensor_inputs" not in node.attributes:
+    if (node.attributes.get("launch_policy") != "analytical_launch"
+            or "symbolic_tensor_inputs" not in node.attributes):
         raise NotImplementedError("analytical lowering requires typed virtual source operators")
     if node.kind not in _KIND:
         raise NotImplementedError(f"no analytical lowering for {node.kind.value}")

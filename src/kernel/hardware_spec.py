@@ -738,19 +738,27 @@ def _validate_top_level_config(cfg):
     if not isinstance(cfg, dict):
         raise ValueError("hardware config root must be a mapping")
     _require_exact_fields("hardware config", cfg, _TOP_LEVEL_FIELDS)
-    from src.kernel.chiplet import is_chiplet_id, MODEL
-    custom = is_chiplet_id(cfg["hardware_id"])
+    from src.kernel.analytical.configuration import contract_from_features
+    from src.kernel.hardware_ids import CANONICAL_HARDWARE_IDS, normalize_hardware_id
+    hardware_id = normalize_hardware_id(cfg["hardware_id"])
     features = cfg["features"]
-    if custom or isinstance(features, dict) and "chiplet_model" in features:
-        if (not custom or not isinstance(features, dict)
-                or set(features) != {"kernel_memory_model", "kernel_dtype", "parameter_source", "chiplet_model", "async_output_release"}
+    if not isinstance(features, dict):
+        raise ValueError("hardware features must be a mapping")
+    contract = contract_from_features(features)
+    if hardware_id not in CANONICAL_HARDWARE_IDS and contract is None:
+        raise ValueError("custom hardware requires an explicit analytical model and execution profile")
+    if contract is not None:
+        model_fields = ({"chiplet_model"} if "chiplet_model" in features
+                        else {"analytical_model", "execution_profile"})
+        if (hardware_id in CANONICAL_HARDWARE_IDS
+                or set(features) != {"kernel_memory_model", "kernel_dtype", "parameter_source", "async_output_release"} | model_fields
                 or features["kernel_memory_model"] != "roofline" or features["kernel_dtype"] != "bf16"
-                or features["chiplet_model"] != MODEL or features["async_output_release"] != "self" or cfg["interconnect"]):
-            raise ValueError("custom chiplet IDs require an explicit BF16 chiplet Roofline profile and external integration fabric")
+                or features["async_output_release"] != "self" or cfg["interconnect"]):
+            raise ValueError("analytical designs require an explicit BF16 Roofline profile, custom identity and external integration fabric")
     if (isinstance(cfg["features"], dict) and "kernel_memory_model" in cfg["features"]
             and cfg["features"]["kernel_memory_model"] == "roofline"):
         _require_fields_with_optional("roofline features", cfg["features"],
-            {"kernel_memory_model", "kernel_dtype", "parameter_source"}, {"fpga_execution", "gpu_vector_memory_only", "chiplet_model", "async_output_release"})
+            {"kernel_memory_model", "kernel_dtype", "parameter_source"}, {"fpga_execution", "gpu_vector_memory_only", "chiplet_model", "analytical_model", "execution_profile", "async_output_release"})
         if "gpu_vector_memory_only" in cfg["features"]:
             if (cfg["hardware_id"] not in ("hygon_bw1100", "nvidia_rtx_pro_5500")
                     or type(cfg["features"]["gpu_vector_memory_only"]) is not bool):
@@ -11117,13 +11125,14 @@ class HWSpec:
 
     def _initialize_aggregate_roofline(self, cfg):
         from src.kernel.component_tree import ComponentTree
-        from src.kernel.hardware_ids import canonical_hardware_id
+        from src.kernel.hardware_ids import normalize_hardware_id
         self.roofline_only = True
         self.kernel_memory_model = "roofline"
-        self.hardware_id = canonical_hardware_id(cfg["hardware_id"])
+        self.hardware_id = normalize_hardware_id(cfg["hardware_id"])
         self.kernel_dtype = cfg["features"]["kernel_dtype"]
         self.parameter_source = cfg["features"]["parameter_source"]
-        self.chiplet_model = cfg["features"].get("chiplet_model")
+        self.analytical_model = (None if self.analytical_contract is None else self.analytical_contract.model_id)
+        self.chiplet_model = self.analytical_model  # Legacy read compatibility.
         self.async_output_release = cfg["features"].get("async_output_release")
         self.gpu_vector_memory_only = (cfg["features"]["gpu_vector_memory_only"]
             if "gpu_vector_memory_only" in cfg["features"] else False)
@@ -11143,14 +11152,14 @@ class HWSpec:
             self._role_map[resource.role] = resource
         if not {"compute_tensor", "dram"}.issubset(self._role_map):
             raise ValueError("aggregate roofline profile requires tensor and DRAM resources")
-        if self.chiplet_model is not None:
-            from src.kernel.chiplet import ROLES
+        if self.analytical_contract is not None:
+            from src.kernel.analytical.mapping import ROLES
             if set(self._role_map) != {*ROLES, "dram"}:
-                raise ValueError("chiplet v1 requires all six explicit compute roles and DRAM, without cache resources")
+                raise ValueError("analytical dense v1 requires all six explicit compute roles and DRAM, without cache resources")
             for resource in self.resources:
                 if (not math.isfinite(resource.capacity) or resource.capacity <= 0 or resource.total_units != 1
                         or resource.type != ("memory" if resource.role == "dram" else "compute")):
-                    raise ValueError("chiplet resources require one aggregate instance with finite positive per-chiplet capacity")
+                    raise ValueError("analytical resources require one aggregate instance with finite positive per-design capacity")
         if self.hardware_id == "intel_agmf039r47":
             if self.fpga_execution is None:
                 raise ValueError("Intel FPGA requires its programmed execution parameters")
@@ -11179,10 +11188,10 @@ class HWSpec:
         The static form also serves metadata-only kernel descriptions that
         intentionally do not instantiate or load an HWSpec.
         """
-        from src.kernel.hardware_ids import canonical_hardware_id
+        from src.kernel.hardware_ids import normalize_hardware_id
         if source_contract not in _SOURCE_CONTRACT_HARDWARE:
             raise ValueError(f"unknown source contract: {source_contract!r}")
-        return canonical_hardware_id(hardware_id) in _SOURCE_CONTRACT_HARDWARE[source_contract]
+        return normalize_hardware_id(hardware_id) in _SOURCE_CONTRACT_HARDWARE[source_contract]
 
     def supports_source_contract(self, source_contract: str) -> bool:
         return self.source_contract_supported(source_contract, self.hardware_id)
@@ -11394,12 +11403,14 @@ class HWSpec:
         # consumers in this interpreter.  It prevents a second YAML parse of
         # the same immutable hardware contract before evaluation workers fork.
         self._source_config = cfg
+        from src.kernel.analytical.configuration import contract_from_features
+        self.analytical_contract = contract_from_features(cfg["features"])
         if cfg["features"]["kernel_memory_model"] == "roofline":
             self._initialize_aggregate_roofline(cfg)
             return
 
-        from src.kernel.hardware_ids import canonical_hardware_id
-        self.hardware_id = canonical_hardware_id(cfg["hardware_id"])
+        from src.kernel.hardware_ids import normalize_hardware_id
+        self.hardware_id = normalize_hardware_id(cfg["hardware_id"])
 
         # Clock domains (defined once, referenced by resources)
         clock_domains = cfg["clock_domains"]

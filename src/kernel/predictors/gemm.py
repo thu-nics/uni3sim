@@ -8,6 +8,7 @@ from typing import Tuple
 
 from src.kernel.bank_stream_model import bank_stream_ns, matmul_stream
 from src.kernel.formula import PerformanceFormula
+from src.kernel.mathematical_work import dense_matmul_work
 from src.kernel.hardware_spec import HWSpec
 from src.kernel.kernel_base import KernelPredictor
 from src.kernel.kernel_spec import DTYPE_BYTES, KernelKind, KernelSpec
@@ -81,12 +82,13 @@ from src.kernel.model_contract import (
 def _unquantized_matmul_math(shape, dtype, element_bytes, operand_prefix):
     """Ideal 2BMNK arithmetic and unique typed A/B/C operand payloads."""
     b, m, n, k = (shape[name] for name in ("b", "m", "n", "k"))
-    return {"mathematical_tensor_flops": 2 * b * m * n * k,
+    work = dense_matmul_work(b, m, n, k)
+    return {"mathematical_tensor_flops": work.flops,
         "operands": tuple({"role": operand_prefix + "_" + role, "dtype": dtype,
             "elements": elements, "bytes": element_bytes * elements, "access": access}
             for role, elements, access in (
-                ("a", b * m * k, "read"), ("b", b * k * n, "read"),
-                ("c", b * m * n, "write")))}
+                ("a", work.activation_elements, "read"), ("b", work.weight_elements, "read"),
+                ("c", work.output_elements, "write")))}
 
 
 def _bf16_bmm_math(shape):

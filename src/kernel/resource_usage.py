@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 
 from src.kernel.kernel_base import create_predictor
+from src.kernel.mathematical_work import dense_matmul_work
 
 
 def kernel_tensor_work(kernel, hardware):
@@ -48,7 +49,7 @@ def kernel_tensor_work(kernel, hardware):
         if kernel.variant in ("gemm", "batched_gemm") and all(name in kernel.shape for name in ("b", "m", "n", "k")):
             if kernel.dtype not in ("bf16", "fp16"):
                 return {"availability": "unavailable", "reason": "matrix dtype Tensor role not bound"}
-            operations = 2 * math.prod(kernel.shape[name] for name in ("b", "m", "n", "k"))
+            operations = dense_matmul_work(*(kernel.shape[name] for name in ("b", "m", "n", "k"))).flops
             role = "compute_tensor" if kernel.dtype == "bf16" else "compute_tensor_fp16"
             hardware.resource_by_role(role)
             return {"availability": "available", "operations_by_role": {role: operations},

@@ -19,7 +19,7 @@ def inspect_chiplet(path, hardware_path, integration):
     row, traffic, services, durations = inspect_result(path, integration)
     data = json.loads(path.read_text())
     hardware = HWSpec(hardware_path)
-    require(hardware.chiplet_model == MODEL, "expected explicit chiplet hardware")
+    require(hardware.analytical_model == MODEL, "expected explicit chiplet hardware")
     require(row['hardware_config_sha256'] == hashlib.sha256(Path(hardware_path).read_bytes()).hexdigest(),
         "hardware source changed since evaluation")
     require(data['performance_timing_status'] == 'projected_analytical_chiplet_scenario', "scenario must not claim calibrated timing")

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import math
 from typing import Optional, Tuple
 
-from src.kernel.hardware_ids import canonical_hardware_id
+from src.kernel.hardware_ids import normalize_hardware_id
 from src.kernel.d2d import D2DParameters, validate_d2d_contract
 from src.serving.kv_cache.kv_cache_config import KVCacheConfig
 from src.serving.parallelism.parallel_config import ParallelConfig
@@ -286,7 +286,7 @@ class WorkerPoolConfig:
                 raise ValueError(
                     f"worker pool {field} must be a non-empty string")
         worker_role_phase(self.role)
-        object.__setattr__(self, "hardware_id", canonical_hardware_id(self.hardware_id))
+        object.__setattr__(self, "hardware_id", normalize_hardware_id(self.hardware_id))
         if not isinstance(self.parallelism, ParallelConfig):
             raise TypeError("worker pool parallelism must be a ParallelConfig")
         object.__setattr__(self, "node_ids", normalize_worker_node_ids(

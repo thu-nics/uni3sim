@@ -967,6 +967,7 @@ def _validate_completed_payload(
     expected_timing_status = performance_timing_status(
         expected_launch_policy,
         [cell.hardware.hardware_id],
+        analytical_contracts=execution.get("analytical_execution_contracts"),
         uses_development_protobridge=(
             (config.prediction.values["tensor_collective_backend"]
              == "protobridge"

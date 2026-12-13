@@ -6180,8 +6180,8 @@ class KernelSpec:
     def __post_init__(self) -> None:
         kind = KernelKind.parse(self.kind)
         object.__setattr__(self, "kind", kind)
-        from src.kernel.hardware_ids import canonical_hardware_id
-        hardware_id = canonical_hardware_id(self.hardware_id)
+        from src.kernel.hardware_ids import normalize_hardware_id
+        hardware_id = normalize_hardware_id(self.hardware_id)
         object.__setattr__(self, "hardware_id", hardware_id)
         if not isinstance(self.shape, Mapping):
             raise TypeError("KernelSpec.shape must be a mapping")
@@ -6300,8 +6300,8 @@ class KernelSpec:
                     or self.launch.algorithm != "pytorch_2_8_sm90_moe_selected_weight_div"):
                 raise ValueError("router division binds only its typed-service-unavailable H200 launch")
 
-        from src.kernel.hardware_ids import is_chiplet_id
-        if is_chiplet_id(hardware_id) and kind is not KernelKind.COMMUNICATION and self.analytical_model is None:
+        from src.kernel.hardware_ids import CANONICAL_HARDWARE_IDS
+        if hardware_id not in CANONICAL_HARDWARE_IDS and kind is not KernelKind.COMMUNICATION and self.analytical_model is None:
             raise ValueError("custom compute requires an explicit analytical model")
 
         compute_kinds = {

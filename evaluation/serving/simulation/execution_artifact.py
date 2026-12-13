@@ -81,6 +81,7 @@ def performance_timing_status(
     hardware_ids: tuple[str, ...] | list[str] | set[str],
     *,
     uses_development_protobridge: bool = False,
+    analytical_contracts: dict | None = None,
 ) -> str:
     """Classify whether a Serving timing result may carry projected status."""
 
@@ -101,8 +102,14 @@ def performance_timing_status(
     if not isinstance(uses_development_protobridge, bool):
         raise TypeError(
             "uses_development_protobridge must be boolean")
-    from src.kernel.chiplet import is_chiplet_id
-    if any(is_chiplet_id(value) for value in normalized_hardware_ids):
+    from src.kernel.analytical.configuration import validate_contract_manifests
+    from src.kernel.hardware_ids import CANONICAL_HARDWARE_IDS
+    contracts = validate_contract_manifests(normalized_hardware_ids, analytical_contracts)
+    if any(name not in CANONICAL_HARDWARE_IDS and name not in contracts for name in normalized_hardware_ids):
+        raise ValueError("custom timing classification requires its explicit analytical contract")
+    if contracts:
+        if launch_policy != "analytical_launch":
+            raise ValueError("analytical contracts cannot claim injected launch timing")
         return ANALYTICAL_CHIPLET_TIMING_STATUS
     if uses_development_protobridge:
         return DEVELOPMENT_PROTOBRIDGE_TIMING_STATUS

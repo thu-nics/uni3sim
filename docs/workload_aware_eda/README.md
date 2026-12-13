@@ -131,7 +131,7 @@ wire_bandwidth_bytes_per_s_per_direction = lane_count × lane_rate_bits_per_s / 
 
 已增加独立的 `chiplet_*` BF16 dense Roofline 模型与六组计算/存储/互连对照清单。每颗 die 使用聚合算力、DRAM 带宽与容量，复用既有虚拟模型的逻辑工作负载、原生 vLLM0.11 Scheduler 和 KV allocator；容量必须由权重与非 KV 预留的字节预算得到，不使用固定 debug blocks。所有结果标明未校准的分析场景，不继承 A800 pipeline/curve 或 native launch 证据。参数来源、假设、命令与支持边界见 [自定义芯粒说明](CHIPLETS.md)。
 
-当前优先完成数据契约与分层重构，再推进物理网络；实施边界、接口迁移及严格回归命令见 [可维护性重构第一步](REFACTOR.md)。
+已实现数据契约分层与显式模型/软件执行契约迁移，运行时行为不再依据 chiplet 名称前缀选择；实施边界和严格回归命令见 [可维护性重构说明](REFACTOR.md)。后续推进物理网络。
 
 ## 6. 步骤 2：支持显式物理网络
 

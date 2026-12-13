@@ -52,7 +52,12 @@ def compare_result(baseline_path, current_path):
             mapped = {row["role"]: row["operations"] for row in demand["compute"]}
             memory, = demand["memory"]
             mapped.update(read_bytes=memory["read_bytes"], write_bytes=memory["write_bytes"])
-            _require_equal(old_spec["shape"], mapped, "pre-refactor operation/byte counts")
+            if old_spec.get("analytical_model") is not None:
+                for key in ("shape", "variant", "attributes", "analytical_model", "analytical_work",
+                            "execution_support", "unsupported_reason"):
+                    _require_equal(old_spec[key], new_spec[key], f"analytical contract {key}")
+            else:
+                _require_equal(old_spec["shape"], mapped, "pre-refactor operation/byte counts")
             for direction in ("read_bytes", "write_bytes"):
                 _require_equal(mapped[direction], sum(item[direction] for item in ledger["logical_work"]["operands"]),
                     f"logical operand {direction}")
@@ -65,7 +70,7 @@ def compare_result(baseline_path, current_path):
         "checks": ["exact per-call predictions", "exact execution intervals and reservations",
             "unchanged source DAG and dependencies", "exact requests and serving metrics",
             "exact native KV allocation and capacity budgets", "unchanged D2D contracts",
-            "retained semantic shape and variant", "exact pre-refactor operation/byte counts"]}
+            "retained semantic shape and variant", "exact logical operation/byte counts"]}
 
 
 def main(argv=None):

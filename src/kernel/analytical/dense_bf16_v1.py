@@ -5,6 +5,7 @@ and softmax categories. It does not unify or recalibrate native GPU programs.
 """
 from .contracts import LogicalWork, OperandPayload, OperationCount
 from .mapping import DENSE_BF16_V1
+from src.kernel.mathematical_work import dense_matmul_work
 
 
 def _positive(shape, *names):
@@ -39,10 +40,11 @@ def build_logical_work(spec):
                 or "weight_quantization" in attributes):
             raise NotImplementedError("dense v1 requires unquantized unbiased BF16 matmul")
         b, m, n, inner = _positive(shape, "b", "m", "n", "k")
-        operations["tensor_flop"] = 2*b*m*n*inner
-        operand("activation", "bf16", 2*b*m*inner)
-        operand("weight", "bf16", 2*b*inner*n)
-        operand("output", "bf16", write=2*b*m*n)
+        work = dense_matmul_work(b, m, n, inner)
+        operations["tensor_flop"] = work.flops
+        operand("activation", "bf16", 2*work.activation_elements)
+        operand("weight", "bf16", 2*work.weight_elements)
+        operand("output", "bf16", write=2*work.output_elements)
     elif source_kind == "norm" and variant in ("rmsnorm", "add_rmsnorm"):
         rows, hidden = _positive(shape, "rows", "hidden")
         elements = rows*hidden

@@ -882,6 +882,7 @@ def _validate_timing_contract(
         expected_status = performance_timing_status(
             launch_policy,
             hardware_ids,
+            analytical_contracts=execution.get("analytical_execution_contracts"),
             uses_development_protobridge=_uses_development_protobridge(
                 execution["external_predictor_inputs"]
             ),
