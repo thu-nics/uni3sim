@@ -940,6 +940,28 @@ _default_source_rule = ()
 _source_recipe_signature = None
 _source_recipe_epoch = None
 _SOURCE_RECIPE_SCOPE = ContextVar("midlayer_source_recipe_scope")
+_STATIC_SOURCE_TRUSTED = ContextVar("midlayer_static_source_trusted", default=False)
+
+
+def is_static_source_trusted() -> bool:
+    """Return True inside an explicit static-source trust scope."""
+    return bool(_STATIC_SOURCE_TRUSTED.get())
+
+
+@contextmanager
+def static_source_scope():
+    """Opt-in scope for immutable-code serving runs (skips per-step module rescans)."""
+    if _STATIC_SOURCE_TRUSTED.get():
+        yield
+        return
+    epoch = _source_recipe_epoch if _source_recipe_epoch is not None else _live_memory_prediction_source_epoch()
+    scope_tok = _SOURCE_RECIPE_SCOPE.set(epoch)
+    trust_tok = _STATIC_SOURCE_TRUSTED.set(True)
+    try:
+        yield
+    finally:
+        _STATIC_SOURCE_TRUSTED.reset(trust_tok)
+        _SOURCE_RECIPE_SCOPE.reset(scope_tok)
 
 
 def memory_prediction_source_epoch():
@@ -950,9 +972,10 @@ def memory_prediction_source_epoch():
     a source/admission rule is replaced or edited. Serving must not recreate
     or introspect Kernel source modules itself.
     """
-    context = copy_context()
-    if _SOURCE_RECIPE_SCOPE in context:
-        return context[_SOURCE_RECIPE_SCOPE]
+    try:
+        return _SOURCE_RECIPE_SCOPE.get()
+    except LookupError:
+        pass
     return _live_memory_prediction_source_epoch()
 
 
@@ -964,6 +987,9 @@ def memory_prediction_source_scope():
     on entry and exit, rather than rediscovered for every operand/lookup.
     A changed implementation invalidates the whole operation, never a subset.
     """
+    if _STATIC_SOURCE_TRUSTED.get():
+        yield
+        return
     if _SOURCE_RECIPE_SCOPE in copy_context():
         yield
         return

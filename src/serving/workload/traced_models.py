@@ -10781,6 +10781,9 @@ class _DenseMetadataSourceGuard:
         self.modules = tuple((module, dict(vars(module))) for module, _ in self.modules)
 
     def unchanged(self):
+        from src.kernel.memory_access_builder import is_static_source_trusted
+        if is_static_source_trusted():
+            return True
         return (all(vars(module) == snapshot for module, snapshot in self.modules)
             and all(self._class_contract(cls) == snapshot for cls, snapshot in self.classes)
             and all(function.__code__ is code and function.__defaults__ == defaults

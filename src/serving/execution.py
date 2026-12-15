@@ -404,6 +404,7 @@ class ServingExecutionContext:
         model_source_inputs_by_step: Mapping[str, V32PaddedMTPInputs | VLLMDenseGraphInputs | DSparkSourceInputs | None] | None = None,
         collect_source_state: bool = False,
         fresh_kernel_predictions: bool = False,
+        trust_static_source: bool = False,
     ) -> None:
         if not isinstance(model, ModelConfig):
             raise TypeError("Serving execution model must be ModelConfig")
@@ -439,6 +440,9 @@ class ServingExecutionContext:
         if type(collect_source_state) is not bool:
             raise TypeError("source state collection must be boolean")
         self.collect_source_state = collect_source_state
+        if type(trust_static_source) is not bool:
+            raise TypeError("trust_static_source must be boolean")
+        self.trust_static_source = trust_static_source
         if host_launch_profiles is None:
             self.host_launch_profiles = None
         else:
@@ -714,6 +718,55 @@ class ServingExecutionContext:
 
     @_metadata_collection_scope()
     def execute_step(
+        self,
+        schedule: ScheduleStep,
+        *,
+        kv_cache_events: tuple[KVCacheEvent, ...] = (),
+        origin_time_s: float = 0.0,
+        device_floor_s: float = 0.0,
+        shared_resource_calendar: ExecutionResourceCalendar | None = None,
+        runtime_prepare_events: Mapping[
+            tuple[str, int, str, int], tuple[RuntimePrepareEvent, ...]] | None = None,
+        embedding_token_ids: tuple[int, ...] | None = None,
+        model_source_inputs: object | None = None,
+        source_launch_inputs: Mapping[str, object] | None = None,
+        require_timeline_details: bool = False,
+        timeline_origin_provider: Callable[[], tuple[float, float]] | None = None,
+        worker_request_state=None,
+    ) -> ServingExecutionComponents:
+        if self.trust_static_source:
+            from src.kernel.memory_access_builder import static_source_scope
+            with static_source_scope():
+                return self._execute_step_impl(
+                    schedule,
+                    kv_cache_events=kv_cache_events,
+                    origin_time_s=origin_time_s,
+                    device_floor_s=device_floor_s,
+                    shared_resource_calendar=shared_resource_calendar,
+                    runtime_prepare_events=runtime_prepare_events,
+                    embedding_token_ids=embedding_token_ids,
+                    model_source_inputs=model_source_inputs,
+                    source_launch_inputs=source_launch_inputs,
+                    require_timeline_details=require_timeline_details,
+                    timeline_origin_provider=timeline_origin_provider,
+                    worker_request_state=worker_request_state,
+                )
+        return self._execute_step_impl(
+            schedule,
+            kv_cache_events=kv_cache_events,
+            origin_time_s=origin_time_s,
+            device_floor_s=device_floor_s,
+            shared_resource_calendar=shared_resource_calendar,
+            runtime_prepare_events=runtime_prepare_events,
+            embedding_token_ids=embedding_token_ids,
+            model_source_inputs=model_source_inputs,
+            source_launch_inputs=source_launch_inputs,
+            require_timeline_details=require_timeline_details,
+            timeline_origin_provider=timeline_origin_provider,
+            worker_request_state=worker_request_state,
+        )
+
+    def _execute_step_impl(
         self,
         schedule: ScheduleStep,
         *,
