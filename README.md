@@ -35,6 +35,8 @@ source .venv/bin/activate
 python -m pip install -r requirements-reports.txt
 mkdir -p build
 cc -O3 -shared -fPIC -o build/lru_sim.so src/kernel/csrc/lru_sim.c
+# Optional C accelerator for FA3 GQA capacity schedule (bit-exact with Python):
+cc -O3 -shared -fPIC -o build/fa3_schedule.so src/kernel/csrc/fa3_schedule.c -lm
 ```
 
 **Predict Kernel performance** and generate an interactive report:

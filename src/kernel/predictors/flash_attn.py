@@ -3,12 +3,14 @@
 from src.kernel.prediction_cache import RuntimeCache
 
 from collections import OrderedDict
+import ctypes
 from functools import wraps
 import dataclasses
 from bisect import bisect_right
 import heapq
 import itertools
 import math
+import os
 import statistics
 import struct
 import threading
@@ -13734,6 +13736,196 @@ def _fa3_ss_ex2_delay(start, work, intervals, ends, loss):
     return max(0.0, now + remaining - start - work)
 
 
+_FA3_SCHEDULE_LIB = None
+_FA3_SCHEDULE_FN = None
+_FA3_SCHEDULE_LOAD_TRIED = False
+
+
+def _load_fa3_schedule_c():
+    """Load optional C accelerator build/fa3_schedule.so if built and enabled."""
+    global _FA3_SCHEDULE_LIB, _FA3_SCHEDULE_FN, _FA3_SCHEDULE_LOAD_TRIED
+    if os.environ.get("UNI3SIM_DISABLE_C_FA3") == "1":
+        return None
+    if _FA3_SCHEDULE_LOAD_TRIED:
+        return _FA3_SCHEDULE_FN
+    _FA3_SCHEDULE_LOAD_TRIED = True
+    root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    lib_path = os.path.join(root, "build", "fa3_schedule.so")
+    if not os.path.isfile(lib_path):
+        return None
+    try:
+        lib = ctypes.CDLL(lib_path)
+        fn = lib.fa3_gqa_capacity_task_cost_c
+        fn.argtypes = [
+            ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_double,
+            ctypes.c_double, ctypes.c_double, ctypes.c_double,
+            ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_double,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            ctypes.c_double, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            ctypes.c_double, ctypes.c_double, ctypes.c_int,
+            ctypes.c_double, ctypes.c_double, ctypes.c_double,
+            ctypes.c_double, ctypes.c_double, ctypes.c_double,
+            ctypes.c_int, ctypes.c_double,
+            ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_double,
+            ctypes.c_int, ctypes.c_double,
+            ctypes.c_double, ctypes.c_int, ctypes.c_double,
+            ctypes.c_double, ctypes.c_double, ctypes.c_int,
+            ctypes.c_double, ctypes.c_double,
+            ctypes.c_int, ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_double,
+            ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_double,
+            ctypes.POINTER(ctypes.c_double),
+        ]
+        fn.restype = ctypes.c_int
+        _FA3_SCHEDULE_LIB = lib
+        _FA3_SCHEDULE_FN = fn
+    except OSError:
+        _FA3_SCHEDULE_FN = None
+    return _FA3_SCHEDULE_FN
+
+
+def _try_fa3_gqa_capacity_task_cost_c(
+    panels, q_rows, first_kv_rows, *, qk, pv,
+    first_online, online, conversion, rescale,
+    finalize, copy_bps, smem_bps, latency, page_lookup,
+    copy_issue, kv_tma, full_kv_tiles, warp_groups, output_dtype_bytes,
+    qk_completion, head_dim, block_n,
+    online_after_pv_wait=False,
+    q_copy_issue_per_four_rows=0.0,
+    q_copy_fixed_issue=0.0, value_head_dim=None,
+    kv_latency=None, first_k_ready_s=0.0, kv_copy_bps=None,
+    q_latency=None, q_copy_bps=None, first_q_ready_s=0.0,
+    pv_retirement_s=None,
+    kv_full_handoff_s=0.0, kv_empty_handoff_s=0.0,
+    qk_enqueue_s=0.0, pv_enqueue_s=0.0, pv_async_tail_s=None,
+    first_qk_cohort_s=0.0,
+    online_before_pv_wait_s=None,
+    first_mask_s=0.0, causal_mask_s=0.0,
+    causal_masked_panels=0, range_setup_s=0.0,
+    causal_loop_setup_s=0.0,
+    ss_ex2_sharing=None,
+    q_extra_l2_rows=0, first_kv_extra_l2_rows=0,
+):
+    fn = _load_fa3_schedule_c()
+    if fn is None or _fa3_gqa_capacity_task_cost_once is not _ORIG_FA3_GQA_CAPACITY_TASK_COST_ONCE:
+        return None
+    # Fast-path guard: delegate any invalid or out-of-domain inputs to the Python
+    # reference so exact ValueError / NotImplementedError semantics are preserved.
+    if (type(panels) is not int or panels < 0
+            or type(q_rows) is not int or type(first_kv_rows) is not int
+            or type(kv_tma) is not bool or type(full_kv_tiles) is not bool
+            or (full_kv_tiles and not kv_tma)
+            or type(online_after_pv_wait) is not bool
+            or type(causal_masked_panels) is not int
+            or not 0 <= causal_masked_panels <= max(panels - 1, 0)
+            or type(q_extra_l2_rows) is not int or q_extra_l2_rows < 0
+            or type(first_kv_extra_l2_rows) is not int or first_kv_extra_l2_rows < 0):
+        return None
+    v_hd = head_dim if value_head_dim is None else value_head_dim
+    if ((warp_groups, head_dim, v_hd, block_n) not in (
+            (1, 128, 128, 128), (2, 128, 128, 128), (3, 64, 64, 128), (2, 256, 256, 80),
+            (2, 128, 128, 160), (1, 128, 128, 176), (1, 64, 64, 192),
+            (3, 64, 64, 160), (3, 64, 64, 192), (2, 192, 128, 128))
+            or output_dtype_bytes not in (2, 4)
+            or not 0 < q_rows <= 64 * warp_groups
+            or q_extra_l2_rows > 64 * warp_groups - q_rows
+            or (first_kv_extra_l2_rows and (not kv_tma or full_kv_tiles))
+            or (not panels and (q_extra_l2_rows or first_kv_extra_l2_rows))
+            or (panels and first_kv_extra_l2_rows > block_n - first_kv_rows)
+            or (online_after_pv_wait and (warp_groups, head_dim, block_n) not in (
+                (1, 128, 128), (2, 128, 128), (3, 64, 128), (1, 128, 176)))
+            or (first_qk_cohort_s and (warp_groups, head_dim, v_hd, block_n) != (2, 128, 128, 128))
+            or (kv_tma and (kv_full_handoff_s or kv_empty_handoff_s))):
+        return None
+    kv_lat = latency if kv_latency is None else kv_latency
+    q_lat = latency if q_latency is None else q_latency
+    kv_bps = copy_bps if kv_copy_bps is None else kv_copy_bps
+    q_bps = copy_bps if q_copy_bps is None else q_copy_bps
+    nonneg = (
+        first_k_ready_s, range_setup_s, causal_loop_setup_s,
+        q_copy_issue_per_four_rows, q_copy_fixed_issue,
+        kv_full_handoff_s, kv_empty_handoff_s, qk_enqueue_s, pv_enqueue_s,
+        first_mask_s, causal_mask_s, first_qk_cohort_s, first_q_ready_s,
+    )
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0
+           for v in nonneg):
+        return None
+    pos = (kv_bps, q_bps)
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0
+           for v in pos):
+        return None
+    if (isinstance(kv_lat, bool) or not isinstance(kv_lat, (int, float))
+            or not math.isfinite(kv_lat) or kv_lat < latency
+            or isinstance(q_lat, bool) or not isinstance(q_lat, (int, float))
+            or not math.isfinite(q_lat) or q_lat < latency):
+        return None
+    if pv_retirement_s is not None and (
+            isinstance(pv_retirement_s, bool) or not isinstance(pv_retirement_s, (int, float))
+            or not math.isfinite(pv_retirement_s) or pv_retirement_s <= 0):
+        return None
+    if pv_async_tail_s is not None and (
+            isinstance(pv_async_tail_s, bool) or not isinstance(pv_async_tail_s, (int, float))
+            or not math.isfinite(pv_async_tail_s) or pv_async_tail_s <= 0):
+        return None
+    if online_before_pv_wait_s is not None and (
+            isinstance(online_before_pv_wait_s, bool)
+            or not isinstance(online_before_pv_wait_s, (int, float))
+            or not math.isfinite(online_before_pv_wait_s)
+            or not 0 <= online_before_pv_wait_s <= online):
+        return None
+    has_ss = 0
+    lf = cy = fs = fp = os_ = op = ps = pp = 0.0
+    if ss_ex2_sharing is not None:
+        required = {"loss_fraction", "cycle_s", "first_sfu_s", "first_post_s",
+                    "online_sfu_s", "online_post_s", "prefix_sfu_s", "prefix_post_s"}
+        if not isinstance(ss_ex2_sharing, dict) or set(ss_ex2_sharing) != required:
+            return None
+        if any(isinstance(v, bool) or not isinstance(v, (int, float))
+               or not math.isfinite(v) or v < 0 for v in ss_ex2_sharing.values()):
+            return None
+        lf = float(ss_ex2_sharing["loss_fraction"])
+        cy = float(ss_ex2_sharing["cycle_s"])
+        fs = float(ss_ex2_sharing["first_sfu_s"])
+        fp = float(ss_ex2_sharing["first_post_s"])
+        os_ = float(ss_ex2_sharing["online_sfu_s"])
+        op = float(ss_ex2_sharing["online_post_s"])
+        ps = float(ss_ex2_sharing["prefix_sfu_s"])
+        pp = float(ss_ex2_sharing["prefix_post_s"])
+        if (not 0 <= lf < 1 or cy <= 0 or ps > os_ or pp > op
+                or (warp_groups, head_dim, block_n) != (2, 128, 128)):
+            return None
+        has_ss = 1
+    out = ctypes.c_double(0.0)
+    rc = fn(
+        panels, q_rows, first_kv_rows,
+        float(qk), float(pv), float(first_online), float(online),
+        float(conversion), float(rescale), float(finalize),
+        float(copy_bps), float(smem_bps), float(latency), float(page_lookup), float(copy_issue),
+        1 if full_kv_tiles else 0, warp_groups, output_dtype_bytes,
+        float(qk_completion), head_dim, block_n, 1 if online_after_pv_wait else 0,
+        float(q_copy_issue_per_four_rows), float(q_copy_fixed_issue), v_hd,
+        float(kv_lat), float(first_k_ready_s), float(kv_bps),
+        float(q_lat), float(q_bps), float(first_q_ready_s),
+        1 if pv_retirement_s is not None else 0,
+        0.0 if pv_retirement_s is None else float(pv_retirement_s),
+        float(kv_full_handoff_s), float(kv_empty_handoff_s),
+        float(qk_enqueue_s), float(pv_enqueue_s),
+        1 if pv_async_tail_s is not None else 0,
+        0.0 if pv_async_tail_s is None else float(pv_async_tail_s),
+        float(first_qk_cohort_s),
+        1 if online_before_pv_wait_s is not None else 0,
+        0.0 if online_before_pv_wait_s is None else float(online_before_pv_wait_s),
+        float(first_mask_s), float(causal_mask_s), causal_masked_panels,
+        float(range_setup_s), float(causal_loop_setup_s),
+        q_extra_l2_rows, first_kv_extra_l2_rows,
+        has_ss, lf, cy, fs, fp, os_, op, ps, pp,
+        ctypes.byref(out),
+    )
+    return out.value if rc == 0 else None
+
+
 def _fa3_gqa_capacity_task_cost(*args, ss_ex2_sharing=None, **kwargs):
     """Existing source schedule, optionally resolving SS/EX2 busy sharing.
 
@@ -13742,6 +13934,10 @@ def _fa3_gqa_capacity_task_cost(*args, ss_ex2_sharing=None, **kwargs):
     their existing services. Iteration updates the same source schedule;
     a stale uncoupled Tensor timeline is never used as the final result.
     """
+    if len(args) == 3 and "_ss_ex2_services" not in kwargs and "_ss_ex2_trace" not in kwargs:
+        fast = _try_fa3_gqa_capacity_task_cost_c(*args, ss_ex2_sharing=ss_ex2_sharing, **kwargs)
+        if fast is not None:
+            return fast
     if ss_ex2_sharing is None:
         return _fa3_gqa_capacity_task_cost_once(*args, **kwargs)
     required = {"loss_fraction", "cycle_s", "first_sfu_s", "first_post_s",
@@ -14123,6 +14319,9 @@ def _fa3_gqa_capacity_task_cost_once(panels, q_rows, first_kv_rows, *, qk, pv,
     shared_bytes = (2 * panels * warp_groups * p_partition_bytes
                     + staging_bytes * (2 if output_dtype_bytes == 2 else 1))
     return max(completed, range_setup_s + shared_bytes / smem_bps)
+
+
+_ORIG_FA3_GQA_CAPACITY_TASK_COST_ONCE = _fa3_gqa_capacity_task_cost_once
 
 
 def _fa3_gqa_task_stage_cost(panels: int, qk: float, pv: float, softmax: float) -> float:
