@@ -70,10 +70,12 @@ Backend support and validation scope are documented in the guides above.
   ```bibtex
   @article{yang2026kernel,
     author = {Yang, Xinhao and Zhu, Yu and Xue, Yukun and Li, Zhaoshi and Li, Xiuhong and Wu, Baodong and Li, Wen and Mao, Qiuli and Li, Boxun and Chen, Xiaoming and Dai, Guohao and Zhu, Zhangming and Yang, Huazhong and Xie, Yuan and Zhu, Zhenhua and Wang, Yu},
-    title = {When Kernel Meets System: Chip-to-System Modeling across {AI} Hardware for {LLM} Serving},
+    title = {When Kernel Meets System: Chip-to-System Modeling Across {AI} Hardware for {LLM} Serving},
     journal = {IEEE Computer Architecture Letters},
     year = {2026},
-    pages = {1--4},
+    volume = {25},
+    number = {2},
+    pages = {512--515},
     doi = {10.1109/LCA.2026.3752142}
   }
   ```
